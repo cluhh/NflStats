@@ -36,8 +36,8 @@ const WEEKS = [
 ];
 WEEKS.forEach((w, i) => { w.order = i; });
 
-const SRS_MARGIN_CAP = 24;
-const SRS_PRIOR_GAMES = 2;
+const STRENGTH_ITERATIONS = 50;
+const STRENGTH_PRIOR_GAMES = 2;
 const ELO_START = 1500;
 const ELO_K = 20;
 const ELO_HFA = 48;
@@ -167,44 +167,66 @@ function resultFor(game, abbr) {
   return { us, them, r, home: game.home.team.abbr === abbr };
 }
 
-// Schedule-adjusted margin of victory, solved iteratively. The prior games act like
-// extra 0-margin games against an average (0-rated) opponent, which regularizes
-// early-season ratings and guarantees the iteration converges.
+// Offensive and defensive strength, where 1.00 is league average and higher is better.
+//   offense = (points scored per game / league average) x opponents' average defensive strength
+//   defense = (league average / points allowed per game) x opponents' average offensive strength
+// Every team starts at 1.00 and the two are re-solved together for a fixed number of iterations.
+// The prior games act like extra games against an average opponent at the league-average
+// score, which keeps one- or two-game samples from producing extreme strengths.
 function computePower(games) {
   const acc = {};
-  for (const t of ALL_TEAMS) acc[t] = { margin: 0, n: 0, opps: [] };
+  for (const t of ALL_TEAMS) acc[t] = { pf: 0, pa: 0, n: 0, opps: [] };
+  let totalPoints = 0;
   for (const g of games) {
     const h = g.home.team.abbr;
     const a = g.away.team.abbr;
-    const m = Math.max(-SRS_MARGIN_CAP, Math.min(SRS_MARGIN_CAP, g.home.score - g.away.score));
-    acc[h].margin += m; acc[h].n += 1; acc[h].opps.push(a);
-    acc[a].margin -= m; acc[a].n += 1; acc[a].opps.push(h);
+    acc[h].pf += g.home.score; acc[h].pa += g.away.score; acc[h].n += 1; acc[h].opps.push(a);
+    acc[a].pf += g.away.score; acc[a].pa += g.home.score; acc[a].n += 1; acc[a].opps.push(h);
+    totalPoints += g.home.score + g.away.score;
+  }
+  const leagueAvg = games.length ? totalPoints / (2 * games.length) : 21;
+  const k = STRENGTH_PRIOR_GAMES;
+
+  let off = Object.fromEntries(ALL_TEAMS.map((t) => [t, 1]));
+  let def = Object.fromEntries(ALL_TEAMS.map((t) => [t, 1]));
+  for (let iter = 0; iter < STRENGTH_ITERATIONS; iter++) {
+    const nextOff = {};
+    const nextDef = {};
+    for (const t of ALL_TEAMS) {
+      const { pf, pa, n, opps } = acc[t];
+      const scored = (pf + k * leagueAvg) / (n + k);
+      const allowed = Math.max(1, (pa + k * leagueAvg) / (n + k));
+      const oppDef = (opps.reduce((s, o) => s + def[o], 0) + k) / (n + k);
+      const oppOff = (opps.reduce((s, o) => s + off[o], 0) + k) / (n + k);
+      nextOff[t] = (scored / leagueAvg) * oppDef;
+      nextDef[t] = (leagueAvg / allowed) * oppOff;
+    }
+    // Rescale so the average team is exactly 1.00 on offense and allows exactly the league
+    // average on defense; without this the strengths drift up or down together.
+    const offMean = ALL_TEAMS.reduce((s, t) => s + nextOff[t], 0) / ALL_TEAMS.length;
+    const allowedMean = ALL_TEAMS.reduce((s, t) => s + 1 / nextDef[t], 0) / ALL_TEAMS.length;
+    for (const t of ALL_TEAMS) {
+      nextOff[t] /= offMean;
+      nextDef[t] *= allowedMean;
+    }
+    off = nextOff;
+    def = nextDef;
   }
 
-  let rating = Object.fromEntries(ALL_TEAMS.map((t) => [t, 0]));
-  for (let iter = 0; iter < 1000; iter++) {
-    const next = {};
-    let delta = 0;
-    for (const t of ALL_TEAMS) {
-      const { margin, n, opps } = acc[t];
-      const oppSum = opps.reduce((s, o) => s + rating[o], 0);
-      next[t] = (margin + oppSum) / (n + SRS_PRIOR_GAMES);
-    }
-    const mean = ALL_TEAMS.reduce((s, t) => s + next[t], 0) / ALL_TEAMS.length;
-    for (const t of ALL_TEAMS) {
-      next[t] -= mean;
-      delta = Math.max(delta, Math.abs(next[t] - rating[t]));
-    }
-    rating = next;
-    if (delta < 1e-6) break;
-  }
+  // Report defense as points allowed relative to average (lower is better), so offense and
+  // defense both read as "points vs. average": 110% offense scores 10% more, 90% defense allows 10% less.
+  const allowedPct = Object.fromEntries(ALL_TEAMS.map((t) => [t, 1 / def[t]]));
+
+  // Power rating: expected margin against an average team, in points per game.
+  const rating = {};
+  for (const t of ALL_TEAMS) rating[t] = leagueAvg * off[t] - leagueAvg * allowedPct[t];
 
   const sos = {};
   for (const t of ALL_TEAMS) {
     const { opps } = acc[t];
     sos[t] = opps.length ? opps.reduce((s, o) => s + rating[o], 0) / opps.length : 0;
   }
-  return { rating, sos };
+  return { rating, sos, off, def: allowedPct, leagueAvg };
 }
 
 function computeElo(games) {
@@ -284,6 +306,8 @@ function computeRecords(games) {
 function rankTeams(power, elo, recs, by) {
   const key = {
     power: (t) => [power.rating[t]],
+    offense: (t) => [power.off[t], power.rating[t]],
+    defense: (t) => [-power.def[t], power.rating[t]],
     elo: (t) => [elo.elo[t], power.rating[t]],
     record: (t) => [pct(recs[t].overall), power.rating[t]],
   }[by];
@@ -335,6 +359,10 @@ function signed(n, digits = 1) {
   return n > 0 ? `+${v}` : v === (-0).toFixed(digits) ? (0).toFixed(digits) : v;
 }
 
+function pctStr(x) {
+  return `${Math.round(x * 100)}%`;
+}
+
 function setStatus(msg, isError = false) {
   const el = $('#status');
   el.textContent = msg;
@@ -380,8 +408,9 @@ function renderRankings() {
       ? `<span class="bar pos" style="left:50%;width:${width}%"></span>`
       : `<span class="bar neg" style="right:50%;width:${width}%"></span>`;
     const rec = m.recs[t];
-    const games = rec.overall.w + rec.overall.l + rec.overall.t;
-    const ppg = games ? (rec.pf - rec.pa) / games : 0;
+    const L = m.power.leagueAvg;
+    const offCell = `<td class="num hide-sm" title="Expected ${(L * m.power.off[t]).toFixed(1)} pts/g vs. an average defense">${pctStr(m.power.off[t])}</td>`;
+    const defCell = `<td class="num hide-sm" title="Expected ${(L * m.power.def[t]).toFixed(1)} pts/g allowed vs. an average offense">${pctStr(m.power.def[t])}</td>`;
     return `
       <tr>
         <td class="rank">${rank}</td>
@@ -392,8 +421,9 @@ function renderRankings() {
           <span class="rating-val">${signed(rating)}</span>
           <span class="rating-bar"><span class="axis"></span>${bar}</span>
         </td>
-        <td class="num hide-sm">${Math.round(m.elo.elo[t])}</td>
-        <td class="num hide-sm">${signed(ppg)}</td>
+        ${offCell}
+        ${defCell}
+        <td class="num hide-md">${Math.round(m.elo.elo[t])}</td>
         <td class="num hide-md">${signed(m.power.sos[t])}</td>
         <td class="form hide-sm">${formChips(m.form[t])}</td>
       </tr>`;
@@ -409,7 +439,7 @@ function renderRankings() {
         <p class="muted">${esc(through)}${moveNote}</p>
       </div>
       <div class="segmented" role="group" aria-label="Rank by">
-        ${[['power', 'Power rating'], ['elo', 'Elo'], ['record', 'Record']].map(([k, label]) =>
+        ${[['power', 'Power rating'], ['offense', 'Offense'], ['defense', 'Defense'], ['elo', 'Elo'], ['record', 'Record']].map(([k, label]) =>
           `<button type="button" data-rankby="${k}" class="${state.rankBy === k ? 'active' : ''}">${label}</button>`).join('')}
       </div>
     </div>
@@ -422,9 +452,10 @@ function renderRankings() {
             <th></th>
             <th class="team-col">Team</th>
             <th class="num">Record</th>
-            <th class="rating-cell" title="Schedule-adjusted points per game vs. an average team">Power rating</th>
-            <th class="num hide-sm">Elo</th>
-            <th class="num hide-sm" title="Average scoring margin, regular season">Pt diff/g</th>
+            <th class="rating-cell" title="Expected margin vs. an average team, points per game">Power rating</th>
+            <th class="num hide-sm" title="Points scored vs. average, schedule-adjusted (higher is better)">Off</th>
+            <th class="num hide-sm" title="Points allowed vs. average, schedule-adjusted (lower is better)">Def</th>
+            <th class="num hide-md">Elo</th>
             <th class="num hide-md" title="Average power rating of opponents played">SOS</th>
             <th class="hide-sm">Last 5</th>
           </tr>
@@ -627,8 +658,9 @@ function renderTeamDialog(abbr) {
       <div class="stat"><span class="stat-label">Rank</span><span class="stat-val">#${m.ranks[abbr]}</span></div>
       <div class="stat"><span class="stat-label">Record</span><span class="stat-val">${fmtRecord(rec.overall)}</span></div>
       <div class="stat"><span class="stat-label">Power</span><span class="stat-val">${signed(m.power.rating[abbr])}</span></div>
+      <div class="stat"><span class="stat-label">Offense</span><span class="stat-val">${pctStr(m.power.off[abbr])}</span></div>
+      <div class="stat"><span class="stat-label">Defense</span><span class="stat-val">${pctStr(m.power.def[abbr])}</span></div>
       <div class="stat"><span class="stat-label">Elo</span><span class="stat-val">${Math.round(m.elo.elo[abbr])}</span></div>
-      <div class="stat"><span class="stat-label">SOS</span><span class="stat-val">${signed(m.power.sos[abbr])}</span></div>
     </div>
     <div class="table-wrap">
       <table class="gamelog">

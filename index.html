@@ -38,23 +38,33 @@
         <h2>How teams are ranked</h2>
         <p>Game results come from ESPN's public scoreboard feed. Finished weeks are cached in your browser, so only
           the current week is re-downloaded when you refresh.</p>
-        <h3>Power rating (default)</h3>
-        <p>A schedule-adjusted point differential, in points per game against an average team. Each team's rating is
-          its average scoring margin plus the average rating of the opponents it played, solved together for all 32
-          teams. Two adjustments keep it honest:</p>
+        <h3>Offensive and defensive strength</h3>
+        <p>Every team gets an offensive and a defensive strength as a percentage of league average, so 100% is an
+          average team.</p>
         <ul>
-          <li>Margins are capped at 24 points per game, so running up the score doesn't count for much.</li>
-          <li>Ratings are pulled toward average early in the season (as if each team also played two even games
-            against an average opponent), which fades as real games pile up.</li>
+          <li><strong>Offense</strong> is points scored compared with average, adjusted for the defenses faced.
+            Above 100% is good: 110% means the team would score 10% more than average against an average
+            defense. Scoring 30 against good defenses counts for more than scoring 30 against bad ones.</li>
+          <li><strong>Defense</strong> is points allowed compared with average, adjusted for the offenses faced.
+            Under 100% is good: 90% means the team would allow 10% fewer points than average to an average
+            offense. Holding good offenses down counts for more.</li>
         </ul>
-        <p>A rating of +7.0 means the team would be expected to beat an average NFL team by about a touchdown on a
-          neutral field.</p>
+        <p>Because each team's strengths depend on its opponents' strengths, they're solved together: every team
+          starts at 100%, and all 32 teams' strengths are recalculated 50 times, each pass using the previous pass's
+          values. Strengths are rescaled each pass so the average team stays at 100%.</p>
+        <p>Early in the season, strengths are pulled toward average, as if each team had also played two games
+          against an average opponent at the league-average score. This fades as real games pile up.</p>
+        <h3>Power rating (default)</h3>
+        <p>Combines the two: the expected points scored against an average defense minus the expected points
+          allowed to an average offense. A rating of +7.0 means the team would be expected to beat an average NFL
+          team by about a touchdown on a neutral field.</p>
         <h3>Elo</h3>
         <p>Every team starts the season at 1500. After each game the winner takes points from the loser; upsets and
           bigger margins move more points. Home teams get a 48-point (about 2 points on the scoreboard) edge in the
           expected result. Elo reacts to the order of games, so it favors teams that are hot right now.</p>
         <h3>Record</h3>
-        <p>Plain win percentage (ties count as half a win), with power rating breaking ties.</p>
+        <p>Plain win percentage (ties count as half a win), with power rating breaking ties. You can also rank by
+          offense or defense alone.</p>
         <h3>Strength of schedule</h3>
         <p>The average power rating of the opponents a team has played so far.</p>
         <h3>Standings and playoff picture</h3>

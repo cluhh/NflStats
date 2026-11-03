@@ -383,7 +383,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
   .team-link { gap: 6px; }
   .team-sub { display: none; }
   td.team-col { white-space: normal; }
-  .gamelog td, .gamelog th { padding-left: 8px; }
+  .gamelog td, .gamelog th { padding-left: 6px; padding-right: 4px; }
   .gamelog .opp .small { display: none; }
   .gamelog .chip { width: 18px; height: 18px; margin-right: 0; }
   .logo { width: 20px; height: 20px; }

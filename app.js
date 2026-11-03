@@ -36,6 +36,9 @@ const WEEKS = [
 ];
 WEEKS.forEach((w, i) => { w.order = i; });
 
+// Real NFL results land about 13.5 points either side of the expected margin (one standard
+// deviation), which turns a projected margin into a win probability.
+const MARGIN_SD = 13.5;
 const STRENGTH_ITERATIONS = 50;
 const STRENGTH_PRIOR_GAMES = 2;
 const ELO_START = 1500;
@@ -674,6 +677,20 @@ function predictGame(p, g) {
   };
 }
 
+// Standard normal CDF (Abramowitz & Stegun 7.1.26 approximation of erf, error < 1.5e-7).
+function normalCdf(z) {
+  const x = Math.abs(z) / Math.SQRT2;
+  const t = 1 / (1 + 0.3275911 * x);
+  const erf = 1 - t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))))
+    * Math.exp(-x * x);
+  return z >= 0 ? (1 + erf) / 2 : (1 - erf) / 2;
+}
+
+// Chance the team projected to score `ours` beats the one projected to score `theirs`.
+function winProbability(ours, theirs) {
+  return normalCdf((ours - theirs) / MARGIN_SD);
+}
+
 // Strengths as they stood before a given week, so a game is only ever predicted from
 // results that were known before it was played. Week 1 starts everyone at average.
 function powerBefore(m, order) {
@@ -753,7 +770,8 @@ function renderGames() {
 
     const margin = Math.abs(pred.home - pred.away);
     const fav = pred.home >= pred.away ? g.home.team : g.away.team;
-    const pick = margin < 0.5 ? 'Pick’em' : `${esc(fav.short)} by ${margin.toFixed(1)}`;
+    const favP = winProbability(Math.max(pred.home, pred.away), Math.min(pred.home, pred.away));
+    const pick = margin < 0.5 ? 'Pick’em' : `${esc(fav.short)} by ${margin.toFixed(1)} (${Math.round(favP * 100)}%)`;
 
     let status = `<span class="proj-tag">Projected</span> ${esc(fmtDate(g.date))}`;
     let foot = `Projected: <strong>${pick}</strong> · total ${Math.round(pred.home + pred.away)}`;
@@ -762,10 +780,10 @@ function renderGames() {
       const graded = gradePick(m, g);
       const verdict = graded === true ? ' · <span class="pos-text">✓ Correct</span>'
         : graded === false ? ' · <span class="neg-text">✗ Missed</span>' : '';
-      foot = `Predicted: ${pick} (${Math.round(pred.away)}–${Math.round(pred.home)})${verdict}`;
+      foot = `Predicted: ${pick} · ${Math.round(pred.away)}–${Math.round(pred.home)}${verdict}`;
     } else if (g.state === 'in') {
       status = `<span class="live">● ${esc(g.detail)}</span>`;
-      foot = `Predicted: ${pick} (${Math.round(pred.away)}–${Math.round(pred.home)})`;
+      foot = `Predicted: ${pick} · ${Math.round(pred.away)}–${Math.round(pred.home)}`;
     }
 
     return `
@@ -802,7 +820,10 @@ function renderTeamDialog(abbr) {
   const m = state.model;
   const t = state.teams[abbr];
   const games = state.games.filter((g) => g.home.team.abbr === abbr || g.away.team.abbr === abbr);
-  const projected = { ...m.recs[abbr].overall };
+  // Expected wins: current record plus each remaining game's win probability.
+  const current = m.recs[abbr].overall;
+  let expWins = current.w;
+  let expLosses = current.l;
   let projectedGames = 0;
   const rows = games.map((g) => {
     const { them, us, r, home } = resultFor(g, abbr);
@@ -811,8 +832,10 @@ function renderTeamDialog(abbr) {
     const ourPts = home ? pred.home : pred.away;
     const theirPts = home ? pred.away : pred.home;
     const pr = Math.abs(ourPts - theirPts) < 0.5 ? null : ourPts > theirPts ? 'W' : 'L';
+    const winP = winProbability(ourPts, theirPts);
     const projScore = `${Math.round(ourPts)}–${Math.round(theirPts)}`;
     let predCell = pr ? `<span class="chip chip-${pr}">${pr}</span> ${projScore}` : `<span class="muted">Even</span> ${projScore}`;
+    predCell += ` <span class="muted small" title="Win probability">${Math.round(winP * 100)}%</span>`;
     if (g.final) {
       const verdict = !pr || r === 'T' ? ''
         : pr === r ? ' <span class="pos-text" title="Correct pick">✓</span>'
@@ -820,8 +843,8 @@ function renderTeamDialog(abbr) {
       predCell = `<span class="past-pred">${predCell}</span>${verdict}`;
     } else if (!g.postseason) {
       projectedGames += 1;
-      if (pr) addResult(projected, pr);
-      else projected.t += 1;
+      expWins += winP;
+      expLosses += 1 - winP;
     }
     const opp = them.team.abbr;
     const where = g.neutral ? 'vs' : home ? 'vs' : '@';
@@ -852,7 +875,7 @@ function renderTeamDialog(abbr) {
       <div>
         <h2>${esc(t.name)}</h2>
         <p class="muted">${esc(DIVISION_OF[abbr])}${projectedGames
-          ? ` · Projected finish <strong class="proj-finish">${fmtRecord(projected)}</strong>` : ''}</p>
+          ? ` · Projected finish <strong class="proj-finish" title="Expected wins and losses, from each remaining game's win probability">${expWins.toFixed(1)}-${expLosses.toFixed(1)}${current.t ? `-${current.t}` : ''}</strong>` : ''}</p>
       </div>
       <button class="close" type="button" aria-label="Close">✕</button>
     </div>

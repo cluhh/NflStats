@@ -847,6 +847,7 @@ function renderTeamDialog(abbr) {
       expLosses += 1 - winP;
     }
     const opp = them.team.abbr;
+    const oppPower = m.power.rating[opp];
     const where = g.neutral ? 'vs' : home ? 'vs' : '@';
     let result = '<span class="muted">—</span>';
     let eloCell = '';
@@ -860,8 +861,12 @@ function renderTeamDialog(abbr) {
     return `
       <tr>
         <td>${esc(g.postseason ? g.weekLabel : g.weekLabel.replace('Week ', ''))}</td>
-        <td class="opp"><span class="muted">${where}</span> <img class="logo sm" src="${esc(state.teams[opp].logo)}" alt=""> ${esc(state.teams[opp].short)}
-          <span class="muted small">(#${m.ranks[opp]})</span></td>
+        <td class="opp">
+          <div><span class="muted">${where}</span> <img class="logo sm" src="${esc(state.teams[opp].logo)}" alt=""> ${esc(state.teams[opp].short)}</div>
+          <div class="opp-str" title="Opponent's current rank and strength">#${m.ranks[opp]} ·
+            <span class="${oppPower >= 1 ? 'pos-text' : 'neg-text'}">${pctStr(oppPower)}</span><span class="hide-sm"> power ·
+            Off ${pctStr(m.power.off[opp])} · Def ${pctStr(m.power.def[opp])}</span></div>
+        </td>
         <td>${result}</td>
         <td class="pred-cell">${predCell}</td>
         <td class="num hide-sm">${eloCell}</td>

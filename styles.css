@@ -278,6 +278,26 @@ tbody tr:hover td { background: var(--surface-2); }
 .score-line.lose { opacity: 0.55; }
 .live { color: var(--live); font-weight: 600; }
 
+.pred-foot {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--muted);
+}
+.pred-foot strong { color: var(--text); }
+
+/* ---------- Weekly strength ---------- */
+
+.weekly th, .weekly td { padding: 6px 6px; }
+.weekly td.team-col, .weekly th.team-col { width: auto; }
+.weekly .sticky { position: sticky; left: 0; z-index: 1; background: var(--surface); }
+.weekly tbody tr:hover td.sticky { background: var(--surface-2); }
+.weekly td.heat { min-width: 38px; font-size: 12px; font-weight: 500; }
+.weekly td.heat.bye { opacity: 0.45; font-style: italic; }
+.weekly .logo { width: 22px; height: 22px; }
+.weekly .team-name { font-size: 13px; }
+
 /* ---------- Team dialog ---------- */
 
 dialog {

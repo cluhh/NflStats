@@ -51,8 +51,12 @@ const state = {
   view: 'rankings',
   rankBy: 'power',
   scoresWeek: null,
+  weeklyMetric: 'power',
+  predWeek: null,
   model: null,
 };
+
+const VIEWS = ['rankings', 'weekly', 'predictions', 'standings', 'scores', 'about'];
 
 // ---------- Data loading ----------
 
@@ -617,6 +621,169 @@ function renderScores() {
     ${games.length ? `<div class="games-grid">${cards}</div>` : '<div class="card empty">No games scheduled.</div>'}`;
 }
 
+const METRICS = {
+  power: { label: 'Power', get: (p, t) => p.rating[t], higherIsBetter: true, scale: 0.5 },
+  offense: { label: 'Offense', get: (p, t) => p.off[t], higherIsBetter: true, scale: 0.35 },
+  defense: { label: 'Defense', get: (p, t) => p.def[t], higherIsBetter: false, scale: 0.35 },
+};
+
+// Strengths as they stood after each week with results, using only games through that week.
+function weeklySnapshots(m) {
+  if (!m.weekly) {
+    const orders = [...new Set(m.finals.map((g) => g.order))].sort((a, b) => a - b);
+    m.weekly = orders.map((order) => {
+      const played = new Set();
+      for (const g of m.finals) {
+        if (g.order === order) { played.add(g.home.team.abbr); played.add(g.away.team.abbr); }
+      }
+      return { week: WEEKS[order], played, power: computePower(m.finals.filter((g) => g.order <= order)) };
+    });
+  }
+  return m.weekly;
+}
+
+// Green for better than average, red for worse, deeper the further from 100%.
+function heatStyle(value, metric) {
+  const good = metric.higherIsBetter ? value - 1 : 1 - value;
+  const amount = Math.round(Math.min(1, Math.abs(good) / metric.scale) * 45);
+  return `background: color-mix(in srgb, ${good >= 0 ? 'var(--pos)' : 'var(--neg)'} ${amount}%, transparent)`;
+}
+
+function renderWeekly() {
+  const m = state.model;
+  const metric = METRICS[state.weeklyMetric];
+  const snaps = weeklySnapshots(m);
+  const toggle = `
+    <div class="segmented" role="group" aria-label="Metric">
+      ${Object.entries(METRICS).map(([k, v]) =>
+        `<button type="button" data-metric="${k}" class="${state.weeklyMetric === k ? 'active' : ''}">${v.label}</button>`).join('')}
+    </div>`;
+
+  if (!snaps.length) {
+    $('#view-weekly').innerHTML = `
+      <div class="view-head"><div><h2>${state.season} Weekly Strength</h2></div>${toggle}</div>
+      <div class="card empty">No completed games for this season yet.</div>`;
+    return;
+  }
+
+  const latest = snaps[snaps.length - 1].power;
+  const prev = snaps.length > 1 ? snaps[snaps.length - 2].power : null;
+  const sign = metric.higherIsBetter ? -1 : 1;
+  const order = [...ALL_TEAMS].sort((a, b) => sign * (metric.get(latest, a) - metric.get(latest, b)));
+
+  const rows = order.map((t, i) => {
+    const cells = snaps.map((s) => {
+      const v = metric.get(s.power, t);
+      const bye = !s.played.has(t);
+      return `<td class="num heat ${bye ? 'bye' : ''}" style="${heatStyle(v, metric)}"
+        title="${esc(s.week.label)}${bye ? ' (bye)' : ''}: ${pctStr(v)}">${Math.round(v * 100)}</td>`;
+    }).join('');
+    let change = '<td class="num muted">–</td>';
+    if (prev) {
+      const d = Math.round((metric.get(latest, t) - metric.get(prev, t)) * 100);
+      const better = metric.higherIsBetter ? d > 0 : d < 0;
+      change = `<td class="num ${d === 0 ? 'muted' : better ? 'pos-text' : 'neg-text'}">${d > 0 ? '+' : ''}${d}</td>`;
+    }
+    return `
+      <tr>
+        <td class="rank">${i + 1}</td>
+        <td class="team-col sticky">${teamCell(t)}</td>
+        ${cells}
+        ${change}
+      </tr>`;
+  }).join('');
+
+  const better = metric.higherIsBetter ? 'higher' : 'lower';
+  $('#view-weekly').innerHTML = `
+    <div class="view-head">
+      <div>
+        <h2>${state.season} Weekly Strength</h2>
+        <p class="muted">${metric.label} after each week, as a % of league average (${better} is better). Faded cells are bye weeks.</p>
+      </div>
+      ${toggle}
+    </div>
+    <div class="card table-wrap">
+      <table class="weekly">
+        <thead>
+          <tr>
+            <th class="rank">#</th>
+            <th class="team-col sticky">Team</th>
+            ${snaps.map((s) => `<th class="num" title="${esc(s.week.label)}">${esc(s.week.short)}</th>`).join('')}
+            <th class="num" title="Change since the week before, in percentage points">Chg</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>`;
+}
+
+// Expected points use the same model as the strengths: league average x own offense x
+// opponent's defense (points-allowed factor). No home-field adjustment.
+function predictGame(p, g) {
+  const h = g.home.team.abbr;
+  const a = g.away.team.abbr;
+  return {
+    home: p.leagueAvg * p.off[h] * p.def[a],
+    away: p.leagueAvg * p.off[a] * p.def[h],
+  };
+}
+
+function renderPredictions() {
+  const m = state.model;
+  const upcoming = [...new Set(state.games.filter((g) => !g.final).map((g) => g.order))].sort((a, b) => a - b);
+  if (state.predWeek === null || !upcoming.includes(state.predWeek)) state.predWeek = upcoming.length ? upcoming[0] : null;
+
+  if (state.predWeek === null) {
+    $('#view-predictions').innerHTML = `
+      <div class="view-head"><div><h2>${state.season} Predictions</h2></div></div>
+      <div class="card empty">No upcoming games. The ${state.season} season is complete.</div>`;
+    return;
+  }
+
+  const wk = WEEKS[state.predWeek];
+  const games = state.games.filter((g) => g.order === state.predWeek);
+  const chips = upcoming.map((o) => `
+    <button type="button" data-predweek="${o}" class="${o === state.predWeek ? 'active' : ''}"
+      title="${esc(WEEKS[o].label)}">${esc(WEEKS[o].short)}</button>`).join('');
+
+  const fmtDate = (iso) => new Date(iso).toLocaleString(undefined, {
+    weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+  });
+
+  const cards = games.map((g) => {
+    const pred = predictGame(m.power, g);
+    const sides = [[g.away, pred.away, pred.home], [g.home, pred.home, pred.away]];
+    const lines = sides.map(([side, pts, other]) => `
+      <div class="score-line ${pts < other ? 'lose' : ''}">
+        ${teamCell(side.team.abbr, `Off ${pctStr(m.power.off[side.team.abbr])} · Def ${pctStr(m.power.def[side.team.abbr])}`)}
+        <span class="score">${Math.round(pts)}</span>
+      </div>`).join('');
+    const margin = Math.abs(pred.home - pred.away);
+    const fav = pred.home >= pred.away ? g.home.team : g.away.team;
+    const pick = margin < 0.5 ? 'Pick’em' : `${esc(fav.short)} by ${margin.toFixed(1)}`;
+    let status = esc(fmtDate(g.date));
+    if (g.final) status = `Final: ${esc(g.away.team.abbr)} ${g.away.score}, ${esc(g.home.team.abbr)} ${g.home.score}`;
+    else if (g.state === 'in') status = `<span class="live">● ${esc(g.detail)} · ${g.away.score}–${g.home.score}</span>`;
+    return `
+      <div class="card game">
+        <div class="game-status">${status}${g.neutral ? ' · Neutral site' : ''}</div>
+        ${lines}
+        <div class="pred-foot">Projected: <strong>${pick}</strong> · total ${Math.round(pred.home + pred.away)}</div>
+      </div>`;
+  }).join('');
+
+  const basis = m.lastWeek ? `strengths through ${m.lastWeek.label}` : 'league-average strengths (no games played yet)';
+  $('#view-predictions').innerHTML = `
+    <div class="view-head">
+      <div>
+        <h2>${state.season} ${esc(wk.label)} Predictions</h2>
+        <p class="muted">Projected scores from ${esc(basis)}. Away team listed first; no home-field edge.</p>
+      </div>
+    </div>
+    <div class="week-chips">${chips}</div>
+    ${games.length ? `<div class="games-grid">${cards}</div>` : '<div class="card empty">No games scheduled.</div>'}`;
+}
+
 function renderTeamDialog(abbr) {
   const m = state.model;
   const t = state.teams[abbr];
@@ -674,11 +841,13 @@ function renderTeamDialog(abbr) {
 
 function render() {
   if (!state.model) return;
-  for (const v of ['rankings', 'standings', 'scores', 'about']) {
+  for (const v of VIEWS) {
     $(`#view-${v}`).hidden = v !== state.view;
   }
   document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.view === state.view));
   if (state.view === 'rankings') renderRankings();
+  if (state.view === 'weekly') renderWeekly();
+  if (state.view === 'predictions') renderPredictions();
   if (state.view === 'standings') renderStandings();
   if (state.view === 'scores') renderScores();
 }
@@ -688,6 +857,7 @@ function render() {
 async function selectSeason(season) {
   state.season = season;
   state.scoresWeek = null;
+  state.predWeek = null;
   try {
     const { games, teams } = await loadSeason(season);
     if (state.season !== season) return; // a newer selection superseded this one
@@ -717,7 +887,7 @@ function init() {
     if (!b) return;
     state.view = b.dataset.view;
     if (state.view === 'about') {
-      for (const v of ['rankings', 'standings', 'scores', 'about']) $(`#view-${v}`).hidden = v !== 'about';
+      for (const v of VIEWS) $(`#view-${v}`).hidden = v !== 'about';
       document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === b));
     } else {
       render();
@@ -735,6 +905,18 @@ function init() {
     const wk = e.target.closest('[data-week]');
     if (wk && !wk.disabled) {
       state.scoresWeek = Number(wk.dataset.week);
+      render();
+      return;
+    }
+    const metric = e.target.closest('[data-metric]');
+    if (metric) {
+      state.weeklyMetric = metric.dataset.metric;
+      render();
+      return;
+    }
+    const pw = e.target.closest('[data-predweek]');
+    if (pw) {
+      state.predWeek = Number(pw.dataset.predweek);
       render();
       return;
     }

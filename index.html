@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NFL Power Rankings</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">◆</span>
+      <h1>NFL Power Rankings</h1>
+    </div>
+    <div class="controls">
+      <label class="field">
+        <span>Season</span>
+        <select id="season"></select>
+      </label>
+      <button id="refresh" class="btn" type="button">Refresh</button>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-view="rankings" role="tab">Power Rankings</button>
+    <button class="tab" data-view="standings" role="tab">Standings</button>
+    <button class="tab" data-view="scores" role="tab">Scores</button>
+    <button class="tab" data-view="about" role="tab">How it works</button>
+  </nav>
+
+  <main>
+    <p id="status" class="status"></p>
+    <section id="view-rankings" class="view"></section>
+    <section id="view-standings" class="view" hidden></section>
+    <section id="view-scores" class="view" hidden></section>
+    <section id="view-about" class="view" hidden>
+      <div class="card prose">
+        <h2>How teams are ranked</h2>
+        <p>Game results come from ESPN's public scoreboard feed. Finished weeks are cached in your browser, so only
+          the current week is re-downloaded when you refresh.</p>
+        <h3>Power rating (default)</h3>
+        <p>A schedule-adjusted point differential, in points per game against an average team. Each team's rating is
+          its average scoring margin plus the average rating of the opponents it played, solved together for all 32
+          teams. Two adjustments keep it honest:</p>
+        <ul>
+          <li>Margins are capped at 24 points per game, so running up the score doesn't count for much.</li>
+          <li>Ratings are pulled toward average early in the season (as if each team also played two even games
+            against an average opponent), which fades as real games pile up.</li>
+        </ul>
+        <p>A rating of +7.0 means the team would be expected to beat an average NFL team by about a touchdown on a
+          neutral field.</p>
+        <h3>Elo</h3>
+        <p>Every team starts the season at 1500. After each game the winner takes points from the loser; upsets and
+          bigger margins move more points. Home teams get a 48-point (about 2 points on the scoreboard) edge in the
+          expected result. Elo reacts to the order of games, so it favors teams that are hot right now.</p>
+        <h3>Record</h3>
+        <p>Plain win percentage (ties count as half a win), with power rating breaking ties.</p>
+        <h3>Strength of schedule</h3>
+        <p>The average power rating of the opponents a team has played so far.</p>
+        <h3>Standings and playoff picture</h3>
+        <p>Standings use regular-season games only. Ties in the standings are broken by division record, conference
+          record, then point differential, a simplified version of the NFL's full tiebreaker rules, so the playoff
+          picture can differ from the official one in close races. Playoff games do count toward power rating and
+          Elo.</p>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="team-dialog">
+    <div id="team-detail"></div>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>

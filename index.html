@@ -55,9 +55,9 @@
         <p>Early in the season, strengths are pulled toward average, as if each team had also played two games
           against an average opponent at the league-average score. This fades as real games pile up.</p>
         <h3>Power rating (default)</h3>
-        <p>Combines the two: the expected points scored against an average defense minus the expected points
-          allowed to an average offense. A rating of +7.0 means the team would be expected to beat an average NFL
-          team by about a touchdown on a neutral field.</p>
+        <p>Overall strength is offensive strength divided by defensive strength, so 100% is an average team and
+          higher is better. A team with 120% offense and 80% defense rates 150%: against an average opponent it
+          would expect to score 1.5 points for every point it allows.</p>
         <h3>Elo</h3>
         <p>Every team starts the season at 1500. After each game the winner takes points from the loser; upsets and
           bigger margins move more points. Home teams get a 48-point (about 2 points on the scoreboard) edge in the
@@ -66,7 +66,8 @@
         <p>Plain win percentage (ties count as half a win), with power rating breaking ties. You can also rank by
           offense or defense alone.</p>
         <h3>Strength of schedule</h3>
-        <p>The average power rating of the opponents a team has played so far.</p>
+        <p>The average power rating of the opponents a team has played so far. Above 100% means a tougher than
+          average schedule.</p>
         <h3>Standings and playoff picture</h3>
         <p>Standings use regular-season games only. Ties in the standings are broken by division record, conference
           record, then point differential, a simplified version of the NFL's full tiebreaker rules, so the playoff

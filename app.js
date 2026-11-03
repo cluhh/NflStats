@@ -217,9 +217,9 @@ function computePower(games) {
   // defense both read as "points vs. average": 110% offense scores 10% more, 90% defense allows 10% less.
   const allowedPct = Object.fromEntries(ALL_TEAMS.map((t) => [t, 1 / def[t]]));
 
-  // Power rating: expected margin against an average team, in points per game.
+  // Overall strength: offense divided by defense, so 100% is average and higher is better.
   const rating = {};
-  for (const t of ALL_TEAMS) rating[t] = leagueAvg * off[t] - leagueAvg * allowedPct[t];
+  for (const t of ALL_TEAMS) rating[t] = off[t] / allowedPct[t];
 
   const sos = {};
   for (const t of ALL_TEAMS) {
@@ -391,7 +391,7 @@ function formChips(results) {
 function renderRankings() {
   const m = state.model;
   const order = Object.entries(m.ranks).sort((a, b) => a[1] - b[1]).map(([t]) => t);
-  const maxAbs = Math.max(1, ...ALL_TEAMS.map((t) => Math.abs(m.power.rating[t])));
+  const maxAbs = Math.max(0.01, ...ALL_TEAMS.map((t) => Math.abs(m.power.rating[t] - 1)));
   const noGames = !m.finals.length;
 
   const rows = order.map((t) => {
@@ -403,8 +403,8 @@ function renderRankings() {
       else if (d < 0) move = `<span class="move down" title="Down ${-d} from last week">▼${-d}</span>`;
     }
     const rating = m.power.rating[t];
-    const width = (Math.abs(rating) / maxAbs) * 50;
-    const bar = rating >= 0
+    const width = (Math.abs(rating - 1) / maxAbs) * 50;
+    const bar = rating >= 1
       ? `<span class="bar pos" style="left:50%;width:${width}%"></span>`
       : `<span class="bar neg" style="right:50%;width:${width}%"></span>`;
     const rec = m.recs[t];
@@ -418,13 +418,13 @@ function renderRankings() {
         <td class="team-col">${teamCell(t, DIVISION_OF[t])}</td>
         <td class="num">${fmtRecord(rec.overall)}</td>
         <td class="rating-cell">
-          <span class="rating-val">${signed(rating)}</span>
+          <span class="rating-val">${pctStr(rating)}</span>
           <span class="rating-bar"><span class="axis"></span>${bar}</span>
         </td>
         ${offCell}
         ${defCell}
         <td class="num hide-md">${Math.round(m.elo.elo[t])}</td>
-        <td class="num hide-md">${signed(m.power.sos[t])}</td>
+        <td class="num hide-md">${pctStr(m.power.sos[t])}</td>
         <td class="form hide-sm">${formChips(m.form[t])}</td>
       </tr>`;
   }).join('');
@@ -452,11 +452,11 @@ function renderRankings() {
             <th></th>
             <th class="team-col">Team</th>
             <th class="num">Record</th>
-            <th class="rating-cell" title="Expected margin vs. an average team, points per game">Power rating</th>
+            <th class="rating-cell" title="Offense ÷ defense; 100% = average team">Power rating</th>
             <th class="num hide-sm" title="Points scored vs. average, schedule-adjusted (higher is better)">Off</th>
             <th class="num hide-sm" title="Points allowed vs. average, schedule-adjusted (lower is better)">Def</th>
             <th class="num hide-md">Elo</th>
-            <th class="num hide-md" title="Average power rating of opponents played">SOS</th>
+            <th class="num hide-md" title="Average power rating of opponents played; 100% = average">SOS</th>
             <th class="hide-sm">Last 5</th>
           </tr>
         </thead>
@@ -657,7 +657,7 @@ function renderTeamDialog(abbr) {
     <div class="stat-row">
       <div class="stat"><span class="stat-label">Rank</span><span class="stat-val">#${m.ranks[abbr]}</span></div>
       <div class="stat"><span class="stat-label">Record</span><span class="stat-val">${fmtRecord(rec.overall)}</span></div>
-      <div class="stat"><span class="stat-label">Power</span><span class="stat-val">${signed(m.power.rating[abbr])}</span></div>
+      <div class="stat"><span class="stat-label">Power</span><span class="stat-val">${pctStr(m.power.rating[abbr])}</span></div>
       <div class="stat"><span class="stat-label">Offense</span><span class="stat-val">${pctStr(m.power.off[abbr])}</span></div>
       <div class="stat"><span class="stat-label">Defense</span><span class="stat-val">${pctStr(m.power.def[abbr])}</span></div>
       <div class="stat"><span class="stat-label">Elo</span><span class="stat-val">${Math.round(m.elo.elo[abbr])}</span></div>

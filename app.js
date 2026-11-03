@@ -50,13 +50,12 @@ const state = {
   teams: {},
   view: 'rankings',
   rankBy: 'power',
-  scoresWeek: null,
+  gamesWeek: null,
   weeklyMetric: 'power',
-  predWeek: null,
   model: null,
 };
 
-const VIEWS = ['rankings', 'weekly', 'predictions', 'standings', 'scores', 'about'];
+const VIEWS = ['rankings', 'weekly', 'games', 'standings', 'about'];
 
 // ---------- Data loading ----------
 
@@ -568,59 +567,6 @@ function renderStandings() {
     ${confs}`;
 }
 
-function defaultScoresWeek() {
-  const withFinals = state.games.filter((g) => g.final || g.state === 'in');
-  if (withFinals.length) return Math.max(...withFinals.map((g) => g.order));
-  return 0;
-}
-
-function renderScores() {
-  if (state.scoresWeek === null) state.scoresWeek = defaultScoresWeek();
-  const available = new Set(state.games.map((g) => g.order));
-  const wk = WEEKS[state.scoresWeek];
-  const games = state.games.filter((g) => g.order === state.scoresWeek);
-
-  const chips = WEEKS.filter((w) => w.type === 2 || available.has(w.order)).map((w) => `
-    <button type="button" data-week="${w.order}" class="${w.order === state.scoresWeek ? 'active' : ''}"
-      ${available.has(w.order) ? '' : 'disabled'} title="${esc(w.label)}">${esc(w.short)}</button>`).join('');
-
-  const fmtDate = (iso) => new Date(iso).toLocaleString(undefined, {
-    weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
-  });
-
-  const cards = games.map((g) => {
-    const started = g.state !== 'pre';
-    const line = (side, other) => {
-      const win = g.final && side.score > other.score;
-      const lose = g.final && side.score < other.score;
-      return `
-        <div class="score-line ${win ? 'win' : ''} ${lose ? 'lose' : ''}">
-          ${teamCell(side.team.abbr, fmtRecord(state.model.recs[side.team.abbr].overall))}
-          <span class="score">${started ? side.score : ''}</span>
-        </div>`;
-    };
-    const status = g.final ? esc(g.detail || 'Final')
-      : g.state === 'in' ? `<span class="live">● ${esc(g.detail)}</span>`
-      : esc(fmtDate(g.date));
-    return `
-      <div class="card game">
-        <div class="game-status">${status}${g.neutral ? ' · Neutral site' : ''}</div>
-        ${line(g.away, g.home)}
-        ${line(g.home, g.away)}
-      </div>`;
-  }).join('');
-
-  $('#view-scores').innerHTML = `
-    <div class="view-head">
-      <div>
-        <h2>${state.season} ${esc(wk.label)}</h2>
-        <p class="muted">Away team listed first</p>
-      </div>
-    </div>
-    <div class="week-chips">${chips}</div>
-    ${games.length ? `<div class="games-grid">${cards}</div>` : '<div class="card empty">No games scheduled.</div>'}`;
-}
-
 const METRICS = {
   power: { label: 'Power', get: (p, t) => p.rating[t], higherIsBetter: true, scale: 0.5 },
   offense: { label: 'Offense', get: (p, t) => p.off[t], higherIsBetter: true, scale: 0.35 },
@@ -728,56 +674,124 @@ function predictGame(p, g) {
   };
 }
 
-function renderPredictions() {
-  const m = state.model;
-  const upcoming = [...new Set(state.games.filter((g) => !g.final).map((g) => g.order))].sort((a, b) => a - b);
-  if (state.predWeek === null || !upcoming.includes(state.predWeek)) state.predWeek = upcoming.length ? upcoming[0] : null;
+// Strengths as they stood before a given week, so a game is only ever predicted from
+// results that were known before it was played. Week 1 starts everyone at average.
+function powerBefore(m, order) {
+  let power = null;
+  for (const s of weeklySnapshots(m)) if (s.week.order < order) power = s.power;
+  return power || (m.neutralPower ||= computePower([]));
+}
 
-  if (state.predWeek === null) {
-    $('#view-predictions').innerHTML = `
-      <div class="view-head"><div><h2>${state.season} Predictions</h2></div></div>
-      <div class="card empty">No upcoming games. The ${state.season} season is complete.</div>`;
-    return;
+// The projected winner of a finished game, graded against the real result.
+// Returns null when the projection was a pick'em or the game ended in a tie.
+function gradePick(m, g) {
+  const pred = predictGame(powerBefore(m, g.order), g);
+  const projMargin = pred.home - pred.away;
+  const realMargin = g.home.score - g.away.score;
+  if (Math.abs(projMargin) < 0.5 || realMargin === 0) return null;
+  return Math.sign(projMargin) === Math.sign(realMargin);
+}
+
+// Default to the week in progress or coming up next; after the season, the last week played.
+function defaultGamesWeek() {
+  const pending = state.games.filter((g) => !g.final);
+  if (pending.length) return Math.min(...pending.map((g) => g.order));
+  return state.games.length ? Math.max(...state.games.map((g) => g.order)) : 0;
+}
+
+function pickRecord(m, games) {
+  let right = 0;
+  let wrong = 0;
+  for (const g of games) {
+    if (!g.final) continue;
+    const graded = gradePick(m, g);
+    if (graded === true) right += 1;
+    if (graded === false) wrong += 1;
   }
+  return { right, wrong };
+}
 
-  const wk = WEEKS[state.predWeek];
-  const games = state.games.filter((g) => g.order === state.predWeek);
-  const chips = upcoming.map((o) => `
-    <button type="button" data-predweek="${o}" class="${o === state.predWeek ? 'active' : ''}"
-      title="${esc(WEEKS[o].label)}">${esc(WEEKS[o].short)}</button>`).join('');
+function renderGames() {
+  const m = state.model;
+  if (state.gamesWeek === null) state.gamesWeek = defaultGamesWeek();
+  const available = new Set(state.games.map((g) => g.order));
+  const wk = WEEKS[state.gamesWeek];
+  const games = state.games.filter((g) => g.order === state.gamesWeek);
+
+  const chips = WEEKS.filter((w) => w.type === 2 || available.has(w.order)).map((w) => `
+    <button type="button" data-week="${w.order}" class="${w.order === state.gamesWeek ? 'active' : ''}"
+      ${available.has(w.order) ? '' : 'disabled'} title="${esc(w.label)}">${esc(w.short)}</button>`).join('');
 
   const fmtDate = (iso) => new Date(iso).toLocaleString(undefined, {
     weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
   });
 
   const cards = games.map((g) => {
-    const pred = predictGame(m.power, g);
-    const sides = [[g.away, pred.away, pred.home], [g.home, pred.home, pred.away]];
-    const lines = sides.map(([side, pts, other]) => `
-      <div class="score-line ${pts < other ? 'lose' : ''}">
-        ${teamCell(side.team.abbr, `Off ${pctStr(m.power.off[side.team.abbr])} · Def ${pctStr(m.power.def[side.team.abbr])}`)}
-        <span class="score">${Math.round(pts)}</span>
-      </div>`).join('');
+    const power = powerBefore(m, g.order);
+    const pred = predictGame(power, g);
+    const started = g.state !== 'pre';
+    const projected = { [g.home.team.abbr]: pred.home, [g.away.team.abbr]: pred.away };
+
+    const line = (side, other) => {
+      const abbr = side.team.abbr;
+      if (started) {
+        const win = g.final && side.score > other.score;
+        const lose = g.final && side.score < other.score;
+        return `
+          <div class="score-line ${win ? 'win' : ''} ${lose ? 'lose' : ''}">
+            ${teamCell(abbr, fmtRecord(m.recs[abbr].overall))}
+            <span class="score">${side.score}</span>
+          </div>`;
+      }
+      const lose = projected[abbr] < projected[other.team.abbr];
+      return `
+        <div class="score-line ${lose ? 'lose' : ''}">
+          ${teamCell(abbr, `${fmtRecord(m.recs[abbr].overall)} · Off ${pctStr(m.power.off[abbr])} · Def ${pctStr(m.power.def[abbr])}`)}
+          <span class="score proj" title="Projected">${Math.round(projected[abbr])}</span>
+        </div>`;
+    };
+
     const margin = Math.abs(pred.home - pred.away);
     const fav = pred.home >= pred.away ? g.home.team : g.away.team;
     const pick = margin < 0.5 ? 'Pick’em' : `${esc(fav.short)} by ${margin.toFixed(1)}`;
-    let status = esc(fmtDate(g.date));
-    if (g.final) status = `Final: ${esc(g.away.team.abbr)} ${g.away.score}, ${esc(g.home.team.abbr)} ${g.home.score}`;
-    else if (g.state === 'in') status = `<span class="live">● ${esc(g.detail)} · ${g.away.score}–${g.home.score}</span>`;
+
+    let status = `<span class="proj-tag">Projected</span> ${esc(fmtDate(g.date))}`;
+    let foot = `Projected: <strong>${pick}</strong> · total ${Math.round(pred.home + pred.away)}`;
+    if (g.final) {
+      status = esc(g.detail || 'Final');
+      const graded = gradePick(m, g);
+      const verdict = graded === true ? ' · <span class="pos-text">✓ Correct</span>'
+        : graded === false ? ' · <span class="neg-text">✗ Missed</span>' : '';
+      foot = `Predicted: ${pick} (${Math.round(pred.away)}–${Math.round(pred.home)})${verdict}`;
+    } else if (g.state === 'in') {
+      status = `<span class="live">● ${esc(g.detail)}</span>`;
+      foot = `Predicted: ${pick} (${Math.round(pred.away)}–${Math.round(pred.home)})`;
+    }
+
     return `
-      <div class="card game">
+      <div class="card game ${started ? '' : 'upcoming'}">
         <div class="game-status">${status}${g.neutral ? ' · Neutral site' : ''}</div>
-        ${lines}
-        <div class="pred-foot">Projected: <strong>${pick}</strong> · total ${Math.round(pred.home + pred.away)}</div>
+        ${line(g.away, g.home)}
+        ${line(g.home, g.away)}
+        <div class="pred-foot">${foot}</div>
       </div>`;
   }).join('');
 
-  const basis = m.lastWeek ? `strengths through ${m.lastWeek.label}` : 'league-average strengths (no games played yet)';
-  $('#view-predictions').innerHTML = `
+  const week = pickRecord(m, games);
+  const season = pickRecord(m, state.games);
+  const notes = ['Away team listed first'];
+  if (games.some((g) => !g.final)) {
+    const basis = m.lastWeek ? `strengths through ${m.lastWeek.label}` : 'league-average strengths';
+    notes.push(`upcoming games projected from ${basis}, no home-field edge`);
+  }
+  if (week.right + week.wrong) notes.push(`picks this week ${week.right}-${week.wrong}`);
+  if (season.right + season.wrong) notes.push(`season ${season.right}-${season.wrong}`);
+
+  $('#view-games').innerHTML = `
     <div class="view-head">
       <div>
-        <h2>${state.season} ${esc(wk.label)} Predictions</h2>
-        <p class="muted">Projected scores from ${esc(basis)}. Away team listed first; no home-field edge.</p>
+        <h2>${state.season} ${esc(wk.label)}</h2>
+        <p class="muted">${esc(notes.join(' · '))}</p>
       </div>
     </div>
     <div class="week-chips">${chips}</div>
@@ -847,17 +861,15 @@ function render() {
   document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.view === state.view));
   if (state.view === 'rankings') renderRankings();
   if (state.view === 'weekly') renderWeekly();
-  if (state.view === 'predictions') renderPredictions();
+  if (state.view === 'games') renderGames();
   if (state.view === 'standings') renderStandings();
-  if (state.view === 'scores') renderScores();
 }
 
 // ---------- Wiring ----------
 
 async function selectSeason(season) {
   state.season = season;
-  state.scoresWeek = null;
-  state.predWeek = null;
+  state.gamesWeek = null;
   try {
     const { games, teams } = await loadSeason(season);
     if (state.season !== season) return; // a newer selection superseded this one
@@ -904,19 +916,13 @@ function init() {
     }
     const wk = e.target.closest('[data-week]');
     if (wk && !wk.disabled) {
-      state.scoresWeek = Number(wk.dataset.week);
+      state.gamesWeek = Number(wk.dataset.week);
       render();
       return;
     }
     const metric = e.target.closest('[data-metric]');
     if (metric) {
       state.weeklyMetric = metric.dataset.metric;
-      render();
-      return;
-    }
-    const pw = e.target.closest('[data-predweek]');
-    if (pw) {
-      state.predWeek = Number(pw.dataset.predweek);
       render();
       return;
     }

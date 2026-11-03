@@ -286,6 +286,19 @@ tbody tr:hover td { background: var(--surface-2); }
   color: var(--muted);
 }
 .pred-foot strong { color: var(--text); }
+.game.upcoming { border-style: dashed; }
+.score.proj { color: var(--accent); }
+.proj-tag {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-radius: 4px;
+  padding: 1px 5px;
+  margin-right: 4px;
+}
 
 /* ---------- Weekly strength ---------- */
 

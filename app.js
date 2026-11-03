@@ -835,7 +835,7 @@ function renderTeamDialog(abbr) {
     const winP = winProbability(ourPts, theirPts);
     const projScore = `${Math.round(ourPts)}–${Math.round(theirPts)}`;
     let predCell = pr ? `<span class="chip chip-${pr}">${pr}</span> ${projScore}` : `<span class="muted">Even</span> ${projScore}`;
-    predCell += ` <span class="muted small" title="Win probability">${Math.round(winP * 100)}%</span>`;
+    predCell += ` <span class="muted small hide-sm" title="Win probability">${Math.round(winP * 100)}%</span>`;
     if (g.final) {
       const verdict = !pr || r === 'T' ? ''
         : pr === r ? ' <span class="pos-text" title="Correct pick">✓</span>'
@@ -861,12 +861,8 @@ function renderTeamDialog(abbr) {
     return `
       <tr>
         <td>${esc(g.postseason ? g.weekLabel : g.weekLabel.replace('Week ', ''))}</td>
-        <td class="opp">
-          <div><span class="muted">${where}</span> <img class="logo sm" src="${esc(state.teams[opp].logo)}" alt=""> ${esc(state.teams[opp].short)}</div>
-          <div class="opp-str" title="Opponent's current rank and strength">#${m.ranks[opp]} ·
-            <span class="${oppPower >= 1 ? 'pos-text' : 'neg-text'}">${pctStr(oppPower)}</span><span class="hide-sm"> power ·
-            Off ${pctStr(m.power.off[opp])} · Def ${pctStr(m.power.def[opp])}</span></div>
-        </td>
+        <td class="opp"><span class="muted">${where}</span> <img class="logo sm" src="${esc(state.teams[opp].logo)}" alt=""> ${esc(state.teams[opp].short)}</td>
+        <td class="num ${oppPower >= 1 ? 'pos-text' : 'neg-text'}">${pctStr(oppPower)}</td>
         <td>${result}</td>
         <td class="pred-cell">${predCell}</td>
         <td class="num hide-sm">${eloCell}</td>
@@ -894,7 +890,7 @@ function renderTeamDialog(abbr) {
     </div>
     <div class="table-wrap">
       <table class="gamelog">
-        <thead><tr><th>Wk</th><th>Opponent</th><th>Result</th><th title="Predicted result and score, from strengths known before that week">Predicted</th><th class="num hide-sm">Elo after</th></tr></thead>
+        <thead><tr><th>Wk</th><th>Opponent</th><th class="num" title="Opponent's current power rating">Power</th><th>Result</th><th title="Predicted result and score, from strengths known before that week">Predicted</th><th class="num hide-sm">Elo after</th></tr></thead>
         <tbody>${rows}</tbody>
       </table>
     </div>`;

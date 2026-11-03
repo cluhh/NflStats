@@ -348,7 +348,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
 .stat-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
 .stat-val { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .gamelog td, .gamelog th { padding-left: 16px; }
-.gamelog .opp { width: 100%; }.gamelog .past-pred { opacity: 0.6; }
+.gamelog .past-pred { opacity: 0.6; }
 .proj-finish { color: var(--accent); }
 
 /* ---------- About ---------- */

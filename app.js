@@ -861,7 +861,8 @@ function renderTeamDialog(abbr) {
     return `
       <tr>
         <td>${esc(g.postseason ? g.weekLabel : g.weekLabel.replace('Week ', ''))}</td>
-        <td class="opp"><span class="muted">${where}</span> <img class="logo sm" src="${esc(state.teams[opp].logo)}" alt=""> ${esc(state.teams[opp].short)}</td>
+        <td class="opp"><span class="muted">${where}</span> <img class="logo sm" src="${esc(state.teams[opp].logo)}" alt="">
+          <span class="hide-sm">${esc(state.teams[opp].short)}</span><span class="show-sm">${esc(opp)}</span></td>
         <td class="num ${oppPower >= 1 ? 'pos-text' : 'neg-text'}">${pctStr(oppPower)}</td>
         <td>${result}</td>
         <td class="pred-cell">${predCell}</td>

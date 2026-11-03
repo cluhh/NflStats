@@ -409,8 +409,8 @@ function renderRankings() {
       : `<span class="bar neg" style="right:50%;width:${width}%"></span>`;
     const rec = m.recs[t];
     const L = m.power.leagueAvg;
-    const offCell = `<td class="num hide-sm" title="Expected ${(L * m.power.off[t]).toFixed(1)} pts/g vs. an average defense">${pctStr(m.power.off[t])}</td>`;
-    const defCell = `<td class="num hide-sm" title="Expected ${(L * m.power.def[t]).toFixed(1)} pts/g allowed vs. an average offense">${pctStr(m.power.def[t])}</td>`;
+    const offCell = `<td class="num" title="Expected ${(L * m.power.off[t]).toFixed(1)} pts/g vs. an average defense">${pctStr(m.power.off[t])}</td>`;
+    const defCell = `<td class="num" title="Expected ${(L * m.power.def[t]).toFixed(1)} pts/g allowed vs. an average offense">${pctStr(m.power.def[t])}</td>`;
     return `
       <tr>
         <td class="rank">${rank}</td>
@@ -439,7 +439,7 @@ function renderRankings() {
         <p class="muted">${esc(through)}${moveNote}</p>
       </div>
       <div class="segmented" role="group" aria-label="Rank by">
-        ${[['power', 'Power rating'], ['offense', 'Offense'], ['defense', 'Defense'], ['elo', 'Elo'], ['record', 'Record']].map(([k, label]) =>
+        ${[['power', 'Power'], ['offense', 'Offense'], ['defense', 'Defense'], ['elo', 'Elo'], ['record', 'Record']].map(([k, label]) =>
           `<button type="button" data-rankby="${k}" class="${state.rankBy === k ? 'active' : ''}">${label}</button>`).join('')}
       </div>
     </div>
@@ -452,9 +452,9 @@ function renderRankings() {
             <th></th>
             <th class="team-col">Team</th>
             <th class="num">Record</th>
-            <th class="rating-cell" title="Offense ÷ defense; 100% = average team">Power rating</th>
-            <th class="num hide-sm" title="Points scored vs. average, schedule-adjusted (higher is better)">Off</th>
-            <th class="num hide-sm" title="Points allowed vs. average, schedule-adjusted (lower is better)">Def</th>
+            <th class="rating-cell" title="Offense ÷ defense; 100% = average team">Power<span class="hide-sm"> rating</span></th>
+            <th class="num" title="Points scored vs. average, schedule-adjusted (higher is better)">Off</th>
+            <th class="num" title="Points allowed vs. average, schedule-adjusted (lower is better)">Def</th>
             <th class="num hide-md">Elo</th>
             <th class="num hide-md" title="Average power rating of opponents played; 100% = average">SOS</th>
             <th class="hide-sm">Last 5</th>

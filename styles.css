@@ -349,6 +349,8 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
 .stat-val { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .gamelog td, .gamelog th { padding-left: 16px; }
 .gamelog .opp { width: 100%; }
+.gamelog .past-pred { opacity: 0.6; }
+.proj-finish { color: var(--accent); }
 
 /* ---------- About ---------- */
 
@@ -381,6 +383,9 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
   .team-link { gap: 6px; }
   .team-sub { display: none; }
   td.team-col { white-space: normal; }
+  .gamelog td, .gamelog th { padding-left: 8px; }
+  .gamelog .opp .small { display: none; }
+  .gamelog .chip { width: 18px; height: 18px; margin-right: 0; }
   .logo { width: 20px; height: 20px; }
   .rankings .num { padding-left: 2px; }
   .stat-row { grid-template-columns: repeat(3, 1fr); }

@@ -802,8 +802,27 @@ function renderTeamDialog(abbr) {
   const m = state.model;
   const t = state.teams[abbr];
   const games = state.games.filter((g) => g.home.team.abbr === abbr || g.away.team.abbr === abbr);
+  const projected = { ...m.recs[abbr].overall };
+  let projectedGames = 0;
   const rows = games.map((g) => {
     const { them, us, r, home } = resultFor(g, abbr);
+    // Prediction from this team's side, using strengths known before that week.
+    const pred = predictGame(powerBefore(m, g.order), g);
+    const ourPts = home ? pred.home : pred.away;
+    const theirPts = home ? pred.away : pred.home;
+    const pr = Math.abs(ourPts - theirPts) < 0.5 ? null : ourPts > theirPts ? 'W' : 'L';
+    const projScore = `${Math.round(ourPts)}–${Math.round(theirPts)}`;
+    let predCell = pr ? `<span class="chip chip-${pr}">${pr}</span> ${projScore}` : `<span class="muted">Even</span> ${projScore}`;
+    if (g.final) {
+      const verdict = !pr || r === 'T' ? ''
+        : pr === r ? ' <span class="pos-text" title="Correct pick">✓</span>'
+        : ' <span class="neg-text" title="Missed pick">✗</span>';
+      predCell = `<span class="past-pred">${predCell}</span>${verdict}`;
+    } else if (!g.postseason) {
+      projectedGames += 1;
+      if (pr) addResult(projected, pr);
+      else projected.t += 1;
+    }
     const opp = them.team.abbr;
     const where = g.neutral ? 'vs' : home ? 'vs' : '@';
     let result = '<span class="muted">—</span>';
@@ -821,6 +840,7 @@ function renderTeamDialog(abbr) {
         <td class="opp"><span class="muted">${where}</span> <img class="logo sm" src="${esc(state.teams[opp].logo)}" alt=""> ${esc(state.teams[opp].short)}
           <span class="muted small">(#${m.ranks[opp]})</span></td>
         <td>${result}</td>
+        <td class="pred-cell">${predCell}</td>
         <td class="num hide-sm">${eloCell}</td>
       </tr>`;
   }).join('');
@@ -831,7 +851,8 @@ function renderTeamDialog(abbr) {
       <img class="logo lg" src="${esc(t.logo)}" alt="">
       <div>
         <h2>${esc(t.name)}</h2>
-        <p class="muted">${esc(DIVISION_OF[abbr])}</p>
+        <p class="muted">${esc(DIVISION_OF[abbr])}${projectedGames
+          ? ` · Projected finish <strong class="proj-finish">${fmtRecord(projected)}</strong>` : ''}</p>
       </div>
       <button class="close" type="button" aria-label="Close">✕</button>
     </div>
@@ -845,7 +866,7 @@ function renderTeamDialog(abbr) {
     </div>
     <div class="table-wrap">
       <table class="gamelog">
-        <thead><tr><th>Wk</th><th>Opponent</th><th>Result</th><th class="num hide-sm">Elo after</th></tr></thead>
+        <thead><tr><th>Wk</th><th>Opponent</th><th>Result</th><th title="Predicted result and score, from strengths known before that week">Predicted</th><th class="num hide-sm">Elo after</th></tr></thead>
         <tbody>${rows}</tbody>
       </table>
     </div>`;

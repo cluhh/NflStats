@@ -41,9 +41,6 @@ WEEKS.forEach((w, i) => { w.order = i; });
 const MARGIN_SD = 13.5;
 const STRENGTH_ITERATIONS = 50;
 const STRENGTH_PRIOR_GAMES = 2;
-const ELO_START = 1500;
-const ELO_K = 20;
-const ELO_HFA = 48;
 
 // ---------- State ----------
 
@@ -235,27 +232,6 @@ function computePower(games) {
   return { rating, sos, off, def: allowedPct, leagueAvg };
 }
 
-function computeElo(games) {
-  const elo = Object.fromEntries(ALL_TEAMS.map((t) => [t, ELO_START]));
-  const after = {}; // game id -> { [abbr]: { elo, change } }
-  for (const g of games) {
-    const h = g.home.team.abbr;
-    const a = g.away.team.abbr;
-    const diff = elo[h] + (g.neutral ? 0 : ELO_HFA) - elo[a];
-    const expHome = 1 / (1 + 10 ** (-diff / 400));
-    const margin = g.home.score - g.away.score;
-    const actual = margin > 0 ? 1 : margin < 0 ? 0 : 0.5;
-    // Margin-of-victory multiplier, damped when the favorite wins big (avoids autocorrelation).
-    const winnerDiff = margin > 0 ? diff : -diff;
-    const mult = margin === 0 ? 1 : Math.log(Math.abs(margin) + 1) * (2.2 / (winnerDiff * 0.001 + 2.2));
-    const shift = ELO_K * mult * (actual - expHome);
-    elo[h] += shift;
-    elo[a] -= shift;
-    after[g.id] = { [h]: { elo: elo[h], change: shift }, [a]: { elo: elo[a], change: -shift } };
-  }
-  return { elo, after };
-}
-
 function emptyRecord() {
   return { w: 0, l: 0, t: 0 };
 }
@@ -309,12 +285,11 @@ function computeRecords(games) {
   return recs;
 }
 
-function rankTeams(power, elo, recs, by) {
+function rankTeams(power, recs, by) {
   const key = {
     power: (t) => [power.rating[t]],
     offense: (t) => [power.off[t], power.rating[t]],
     defense: (t) => [-power.def[t], power.rating[t]],
-    elo: (t) => [elo.elo[t], power.rating[t]],
     record: (t) => [pct(recs[t].overall), power.rating[t]],
   }[by];
   const sorted = [...ALL_TEAMS].sort((a, b) => {
@@ -329,16 +304,15 @@ function rankTeams(power, elo, recs, by) {
 function buildModel(allGames, rankBy) {
   const finals = allGames.filter((g) => g.final);
   const power = computePower(finals);
-  const elo = computeElo(finals);
   const recs = computeRecords(finals);
-  const ranks = rankTeams(power, elo, recs, rankBy);
+  const ranks = rankTeams(power, recs, rankBy);
 
   // Rank movement compares against the rankings before the most recent week with results.
   const lastOrder = finals.length ? Math.max(...finals.map((g) => g.order)) : -1;
   const prevFinals = finals.filter((g) => g.order < lastOrder);
   let prevRanks = null;
   if (prevFinals.length) {
-    prevRanks = rankTeams(computePower(prevFinals), computeElo(prevFinals), computeRecords(prevFinals), rankBy);
+    prevRanks = rankTeams(computePower(prevFinals), computeRecords(prevFinals), rankBy);
   }
   const lastWeek = WEEKS.find((w) => w.order === lastOrder);
 
@@ -349,7 +323,7 @@ function buildModel(allGames, rankBy) {
     for (const abbr of [g.home.team.abbr, g.away.team.abbr]) form[abbr].push(resultFor(g, abbr).r);
   }
 
-  return { finals, power, elo, recs, ranks, prevRanks, lastWeek, form };
+  return { finals, power, recs, ranks, prevRanks, lastWeek, form };
 }
 
 // ---------- Rendering helpers ----------
@@ -429,7 +403,6 @@ function renderRankings() {
         </td>
         ${offCell}
         ${defCell}
-        <td class="num hide-md">${Math.round(m.elo.elo[t])}</td>
         <td class="num hide-md">${pctStr(m.power.sos[t])}</td>
         <td class="form hide-sm">${formChips(m.form[t])}</td>
       </tr>`;
@@ -445,7 +418,7 @@ function renderRankings() {
         <p class="muted">${esc(through)}${moveNote}</p>
       </div>
       <div class="segmented" role="group" aria-label="Rank by">
-        ${[['power', 'Power'], ['offense', 'Offense'], ['defense', 'Defense'], ['elo', 'Elo'], ['record', 'Record']].map(([k, label]) =>
+        ${[['power', 'Power'], ['offense', 'Offense'], ['defense', 'Defense'], ['record', 'Record']].map(([k, label]) =>
           `<button type="button" data-rankby="${k}" class="${state.rankBy === k ? 'active' : ''}">${label}</button>`).join('')}
       </div>
     </div>
@@ -461,7 +434,6 @@ function renderRankings() {
             <th class="rating-cell" title="Offense ÷ defense; 100% = average team">Power<span class="hide-sm"> rating</span></th>
             <th class="num" title="Points scored vs. average, schedule-adjusted (higher is better)">Off</th>
             <th class="num" title="Points allowed vs. average, schedule-adjusted (lower is better)">Def</th>
-            <th class="num hide-md">Elo</th>
             <th class="num hide-md" title="Average power rating of opponents played; 100% = average">SOS</th>
             <th class="hide-sm">Last 5</th>
           </tr>
@@ -850,11 +822,8 @@ function renderTeamDialog(abbr) {
     const oppPower = m.power.rating[opp];
     const where = g.neutral ? 'vs' : home ? 'vs' : '@';
     let result = '<span class="muted">—</span>';
-    let eloCell = '';
     if (g.final) {
       result = `<span class="chip chip-${r}">${r}</span> ${us.score}–${them.score}`;
-      const e = m.elo.after[g.id][abbr];
-      eloCell = `${Math.round(e.elo)} <span class="${e.change >= 0 ? 'pos-text' : 'neg-text'}">(${signed(e.change, 0)})</span>`;
     } else if (g.state === 'in') {
       result = `<span class="live">● ${us.score}–${them.score}</span>`;
     }
@@ -866,7 +835,6 @@ function renderTeamDialog(abbr) {
         <td class="num ${oppPower >= 1 ? 'pos-text' : 'neg-text'}">${pctStr(oppPower)}</td>
         <td>${result}</td>
         <td class="pred-cell">${predCell}</td>
-        <td class="num hide-sm">${eloCell}</td>
       </tr>`;
   }).join('');
 
@@ -886,12 +854,10 @@ function renderTeamDialog(abbr) {
       <div class="stat"><span class="stat-label">Record</span><span class="stat-val">${fmtRecord(rec.overall)}</span></div>
       <div class="stat"><span class="stat-label">Power</span><span class="stat-val">${pctStr(m.power.rating[abbr])}</span></div>
       <div class="stat"><span class="stat-label">Offense</span><span class="stat-val">${pctStr(m.power.off[abbr])}</span></div>
-      <div class="stat"><span class="stat-label">Defense</span><span class="stat-val">${pctStr(m.power.def[abbr])}</span></div>
-      <div class="stat"><span class="stat-label">Elo</span><span class="stat-val">${Math.round(m.elo.elo[abbr])}</span></div>
-    </div>
+      <div class="stat"><span class="stat-label">Defense</span><span class="stat-val">${pctStr(m.power.def[abbr])}</span></div>    </div>
     <div class="table-wrap">
       <table class="gamelog">
-        <thead><tr><th>Wk</th><th>Opponent</th><th class="num" title="Opponent's current power rating">Power</th><th>Result</th><th title="Predicted result and score, from strengths known before that week">Predicted</th><th class="num hide-sm">Elo after</th></tr></thead>
+        <thead><tr><th>Wk</th><th>Opponent</th><th class="num" title="Opponent's current power rating">Power</th><th>Result</th><th title="Predicted result and score, from strengths known before that week">Predicted</th></tr></thead>
         <tbody>${rows}</tbody>
       </table>
     </div>`;

@@ -199,26 +199,7 @@ tbody tr:hover td { background: var(--surface-2); }
 .logo.sm { width: 18px; height: 18px; vertical-align: -4px; }
 .logo.lg { width: 56px; height: 56px; }
 
-.rating-cell { min-width: 170px; }
-.rating-cell .rating-val {
-  display: inline-block;
-  width: 44px;
-  text-align: right;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.rating-bar {
-  position: relative;
-  display: inline-block;
-  vertical-align: middle;
-  width: 110px;
-  height: 10px;
-  margin-left: 10px;
-}
-.rating-bar .axis { position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--border); }
-.rating-bar .bar { position: absolute; top: 0; height: 100%; }
-.rating-bar .bar.pos { background: var(--pos); border-radius: 0 3px 3px 0; }
-.rating-bar .bar.neg { background: var(--neg); border-radius: 3px 0 0 3px; }
+.rankings td.rating-cell { font-weight: 600; }
 
 .chip {
   display: inline-flex;
@@ -377,9 +358,6 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
   .rank { width: 24px; font-size: 14px; }
   .segmented { display: flex; width: 100%; }
   .segmented button { flex: 1; padding: 5px 4px; font-size: 13px; }
-  .rating-bar { display: none; }
-  .rating-cell { min-width: 0; text-align: right; }
-  .rating-cell .rating-val { width: auto; }
   .move-cell { width: 26px; padding: 8px 0; }
   .team-link { gap: 6px; }
   .team-sub { display: none; }

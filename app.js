@@ -371,7 +371,6 @@ function formChips(results) {
 function renderRankings() {
   const m = state.model;
   const order = Object.entries(m.ranks).sort((a, b) => a[1] - b[1]).map(([t]) => t);
-  const maxAbs = Math.max(0.01, ...ALL_TEAMS.map((t) => Math.abs(m.power.rating[t] - 1)));
   const noGames = !m.finals.length;
 
   const rows = order.map((t) => {
@@ -383,24 +382,17 @@ function renderRankings() {
       else if (d < 0) move = `<span class="move down" title="Down ${-d} from last week">▼${-d}</span>`;
     }
     const rating = m.power.rating[t];
-    const width = (Math.abs(rating - 1) / maxAbs) * 50;
-    const bar = rating >= 1
-      ? `<span class="bar pos" style="left:50%;width:${width}%"></span>`
-      : `<span class="bar neg" style="right:50%;width:${width}%"></span>`;
     const rec = m.recs[t];
     const L = m.power.leagueAvg;
-    const offCell = `<td class="num" title="Expected ${(L * m.power.off[t]).toFixed(1)} pts/g vs. an average defense">${pctStr(m.power.off[t])}</td>`;
-    const defCell = `<td class="num" title="Expected ${(L * m.power.def[t]).toFixed(1)} pts/g allowed vs. an average offense">${pctStr(m.power.def[t])}</td>`;
+    const offCell = `<td class="num" style="${heatStyle(m.power.off[t], METRICS.offense)}" title="Expected ${(L * m.power.off[t]).toFixed(1)} pts/g vs. an average defense">${pctStr(m.power.off[t])}</td>`;
+    const defCell = `<td class="num" style="${heatStyle(m.power.def[t], METRICS.defense)}" title="Expected ${(L * m.power.def[t]).toFixed(1)} pts/g allowed vs. an average offense">${pctStr(m.power.def[t])}</td>`;
     return `
       <tr>
         <td class="rank">${rank}</td>
         <td class="move-cell">${move}</td>
         <td class="team-col">${teamCell(t, DIVISION_OF[t])}</td>
         <td class="num">${fmtRecord(rec.overall)}</td>
-        <td class="rating-cell">
-          <span class="rating-val">${pctStr(rating)}</span>
-          <span class="rating-bar"><span class="axis"></span>${bar}</span>
-        </td>
+        <td class="num rating-cell" style="${heatStyle(rating, METRICS.power)}">${pctStr(rating)}</td>
         ${offCell}
         ${defCell}
         <td class="num hide-md">${pctStr(m.power.sos[t])}</td>
@@ -431,7 +423,7 @@ function renderRankings() {
             <th></th>
             <th class="team-col">Team</th>
             <th class="num">Record</th>
-            <th class="rating-cell" title="Offense ÷ defense; 100% = average team">Power<span class="hide-sm"> rating</span></th>
+            <th class="num" title="Offense ÷ defense; 100% = average team">Power<span class="hide-sm"> rating</span></th>
             <th class="num" title="Points scored vs. average, schedule-adjusted (higher is better)">Off</th>
             <th class="num" title="Points allowed vs. average, schedule-adjusted (lower is better)">Def</th>
             <th class="num hide-md" title="Average power rating of opponents played; 100% = average">SOS</th>

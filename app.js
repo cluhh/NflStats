@@ -41,6 +41,8 @@ WEEKS.forEach((w, i) => { w.order = i; });
 const MARGIN_SD = 13.5;
 const STRENGTH_ITERATIONS = 50;
 const STRENGTH_PRIOR_GAMES = 2;
+// How many times the rest of the regular season is played out for the projected playoff picture.
+const SIMULATIONS = 5000;
 
 // ---------- State ----------
 
@@ -52,6 +54,7 @@ const state = {
   rankBy: 'power',
   gamesWeek: null,
   weeklyMetric: 'power',
+  pictureMode: 'today',
   model: null,
 };
 
@@ -452,16 +455,115 @@ function seedingSort(recs, power) {
     power.rating[b] - power.rating[a];
 }
 
+// Seven playoff seeds for a conference: four division winners, then three wild cards.
+function playoffSeeds(recs, power, conf) {
+  const byDiv = divisionSort(recs, power);
+  const bySeed = seedingSort(recs, power);
+  const divs = Object.keys(DIVISIONS).filter((d) => d.startsWith(conf));
+  const leaders = divs.map((d) => [...DIVISIONS[d]].sort(byDiv)[0]).sort(bySeed);
+  const rest = divs.flatMap((d) => DIVISIONS[d]).filter((t) => !leaders.includes(t)).sort(bySeed);
+  return [...leaders, ...rest.slice(0, 3)];
+}
+
+// Plays out the rest of the regular season many times, each remaining game decided at
+// random by its win probability, and counts how often each team makes the playoffs,
+// wins its division, and lands on each seed.
+function simulateSeason(m) {
+  if (m.sim) return m.sim;
+  const remaining = state.games.filter((g) => !g.final && !g.postseason).map((g) => {
+    const h = g.home.team.abbr;
+    const a = g.away.team.abbr;
+    const pred = predictGame(m.power, g);
+    return {
+      h, a,
+      pHome: winProbability(pred.home, pred.away),
+      div: DIVISION_OF[h] === DIVISION_OF[a],
+      conf: DIVISION_OF[h].slice(0, 3) === DIVISION_OF[a].slice(0, 3),
+      ptsH: pred.home, ptsA: pred.away,
+    };
+  });
+
+  const counts = {};
+  for (const t of ALL_TEAMS) counts[t] = { playoffs: 0, division: 0, wins: 0, seeds: new Array(7).fill(0) };
+
+  // Points for/against only break ties, so they get the projected points rather than random ones.
+  const pf = {};
+  const pa = {};
+  for (const t of ALL_TEAMS) { pf[t] = m.recs[t].pf; pa[t] = m.recs[t].pa; }
+  for (const g of remaining) {
+    pf[g.h] += g.ptsH; pa[g.h] += g.ptsA;
+    pf[g.a] += g.ptsA; pa[g.a] += g.ptsH;
+  }
+
+  const runs = remaining.length ? SIMULATIONS : 1;
+  for (let i = 0; i < runs; i++) {
+    const recs = {};
+    for (const t of ALL_TEAMS) {
+      const r = m.recs[t];
+      recs[t] = { overall: { ...r.overall }, div: { ...r.div }, conf: { ...r.conf }, pf: pf[t], pa: pa[t] };
+    }
+    for (const g of remaining) {
+      const [win, lose] = Math.random() < g.pHome ? [g.h, g.a] : [g.a, g.h];
+      for (const [t, r] of [[win, 'W'], [lose, 'L']]) {
+        addResult(recs[t].overall, r);
+        if (g.div) addResult(recs[t].div, r);
+        if (g.conf) addResult(recs[t].conf, r);
+      }
+    }
+    for (const conf of ['AFC', 'NFC']) {
+      playoffSeeds(recs, m.power, conf).forEach((t, s) => {
+        counts[t].playoffs += 1;
+        counts[t].seeds[s] += 1;
+        if (s < 4) counts[t].division += 1;
+      });
+    }
+    for (const t of ALL_TEAMS) counts[t].wins += recs[t].overall.w;
+  }
+
+  for (const t of ALL_TEAMS) {
+    const c = counts[t];
+    c.playoffs /= runs;
+    c.division /= runs;
+    c.wins /= runs;
+    c.seeds = c.seeds.map((n) => n / runs);
+    // Expected regular-season games still to play decides losses; ties stay as they are.
+    const played = m.recs[t].overall;
+    const left = remaining.filter((g) => g.h === t || g.a === t).length;
+    c.losses = played.w + played.l + left - c.wins;
+    c.avgSeed = c.seeds.reduce((s, p, k) => s + p * (k + 1), 0) / (c.playoffs || 1);
+  }
+  m.sim = { counts, remaining: remaining.length, runs };
+  return m.sim;
+}
+
+// The most likely playoff field: each division's likeliest winner, ordered by average seed,
+// then the three likeliest wild cards. Also returns the next teams in line.
+function projectedSeeds(sim, conf) {
+  const c = sim.counts;
+  const divs = Object.keys(DIVISIONS).filter((d) => d.startsWith(conf));
+  const leaders = divs
+    .map((d) => [...DIVISIONS[d]].sort((a, b) => c[b].division - c[a].division || c[b].wins - c[a].wins)[0])
+    .sort((a, b) => c[a].avgSeed - c[b].avgSeed);
+  const rest = divs.flatMap((d) => DIVISIONS[d]).filter((t) => !leaders.includes(t))
+    .sort((a, b) => c[b].playoffs - c[a].playoffs || c[b].wins - c[a].wins);
+  return { seeds: [...leaders, ...rest.slice(0, 3)], bubble: rest.slice(3, 6) };
+}
+
+function oddsStr(p) {
+  if (p >= 0.995 && p < 1) return '>99%';
+  if (p > 0 && p < 0.005) return '<1%';
+  return `${Math.round(p * 100)}%`;
+}
+
 function renderStandings() {
   const { recs, power } = state.model;
   const byDiv = divisionSort(recs, power);
-  const bySeed = seedingSort(recs, power);
+  const sim = simulateSeason(state.model);
+  const projected = state.pictureMode === 'projected' && sim.remaining > 0;
 
   const confs = ['AFC', 'NFC'].map((conf) => {
     const divs = Object.keys(DIVISIONS).filter((d) => d.startsWith(conf));
-    const leaders = divs.map((d) => [...DIVISIONS[d]].sort(byDiv)[0]).sort(bySeed);
-    const rest = divs.flatMap((d) => DIVISIONS[d]).filter((t) => !leaders.includes(t)).sort(bySeed);
-    const seeds = [...leaders, ...rest.slice(0, 3)];
+    const seeds = playoffSeeds(recs, power, conf);
 
     const tables = divs.map((d) => {
       const rows = [...DIVISIONS[d]].sort(byDiv).map((t) => {
@@ -503,12 +605,41 @@ function renderStandings() {
         </div>`;
     }).join('');
 
-    const picture = seeds.map((t, i) => `
-      <li>
-        <span class="seed">${i + 1}</span>
-        ${teamCell(t, fmtRecord(recs[t].overall))}
-        <span class="seed-tag">${i < 4 ? 'Div' : 'WC'}</span>
-      </li>`).join('');
+    const seedTag = (i) => `<span class="seed-tag">${i < 4 ? 'Div' : 'WC'}</span>`;
+    let picture;
+    let note;
+    if (projected) {
+      const c = sim.counts;
+      const proj = projectedSeeds(sim, conf);
+      const projRec = (t) => `${c[t].wins.toFixed(1)}-${c[t].losses.toFixed(1)}${recs[t].overall.t ? `-${recs[t].overall.t}` : ''}`;
+      const item = (t, label, tag) => `
+        <li>
+          <span class="seed">${label}</span>
+          ${teamCell(t, `Proj. ${projRec(t)}`)}
+          <span class="odds" title="${tag === 'Div' ? `Wins division ${oddsStr(c[t].division)} · ` : ''}Makes playoffs ${oddsStr(c[t].playoffs)}">${oddsStr(c[t].playoffs)}</span>
+          ${tag ? `<span class="seed-tag">${tag}</span>` : ''}
+        </li>`;
+      picture = proj.seeds.map((t, i) => item(t, i + 1, i < 4 ? 'Div' : 'WC')).join('');
+      if (proj.bubble.length) {
+        picture += `<li class="bubble-head muted small">In the hunt</li>`
+          + proj.bubble.map((t) => item(t, '', '')).join('');
+      }
+      note = `Most likely field from ${sim.runs.toLocaleString()} simulations of the remaining games.
+        Percentages are each team's chance of making the playoffs.`;
+    } else {
+      picture = seeds.map((t, i) => `
+        <li>
+          <span class="seed">${i + 1}</span>
+          ${teamCell(t, fmtRecord(recs[t].overall))}
+          ${seedTag(i)}
+        </li>`).join('');
+      note = 'If the season ended today (simplified tiebreakers)';
+    }
+    const toggle = sim.remaining ? `
+      <div class="segmented picture-toggle" role="group" aria-label="Playoff picture">
+        ${[['today', 'Today'], ['projected', 'Projected']].map(([k, label]) =>
+          `<button type="button" data-picture="${k}" class="${(projected ? 'projected' : 'today') === k ? 'active' : ''}">${label}</button>`).join('')}
+      </div>` : '';
 
     return `
       <div class="conf">
@@ -517,7 +648,8 @@ function renderStandings() {
           <div class="divs">${tables}</div>
           <aside class="card picture">
             <h4>Playoff picture</h4>
-            <p class="muted small">If the season ended today (simplified tiebreakers)</p>
+            ${toggle}
+            <p class="muted small">${note}</p>
             <ol class="seeds">${picture}</ol>
           </aside>
         </div>
@@ -921,6 +1053,12 @@ function init() {
     const wk = e.target.closest('[data-week]');
     if (wk && !wk.disabled) {
       state.gamesWeek = Number(wk.dataset.week);
+      render();
+      return;
+    }
+    const pic = e.target.closest('[data-picture]');
+    if (pic) {
+      state.pictureMode = pic.dataset.picture;
       render();
       return;
     }

@@ -231,6 +231,10 @@ tbody tr:hover td { background: var(--surface-2); }
 .seeds .team-link { flex: 1; min-width: 0; }
 .seed { width: 18px; text-align: right; font-weight: 700; color: var(--muted); }
 .seed-tag { font-size: 10px; font-weight: 600; color: var(--muted); background: var(--surface-2); border-radius: 4px; padding: 2px 5px; }
+.picture-toggle { display: flex; margin: 8px 0 6px; }
+.picture-toggle button { flex: 1; }
+.odds { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--muted); }
+.seeds .bubble-head { display: block; margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
 
 /* ---------- Scores ---------- */
 

@@ -2,6 +2,8 @@
 
 A no-build web app that pulls NFL game results from ESPN's public scoreboard feed and ranks all 32 teams.
 
+Live site: https://cluhh.github.io/NflStats/ (GitHub Pages, rebuilt on every push to `main`).
+
 ## Run it
 
 ```powershell
